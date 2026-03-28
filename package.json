@@ -1,0 +1,20 @@
+{
+  "name": "auth-2fa-demo",
+  "version": "1.0.0",
+  "description": "Minimal demo: 2FA with TOTP and JWT token generation",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "npx playwright test"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "jsonwebtoken": "^9.0.2",
+    "otplib": "^12.0.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "checkly": "^7.7.0"
+  }
+}

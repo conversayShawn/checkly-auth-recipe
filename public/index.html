@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2FA + Token Demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 2rem; background: #f5f5f5; color: #1a1a1a; }
+    h1 { margin-bottom: 0.5rem; }
+    .subtitle { color: #666; margin-bottom: 2rem; }
+    .step { background: #fff; border-radius: 8px; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid #e0e0e0; }
+    .step h2 { font-size: 1.1rem; margin-bottom: 0.75rem; }
+    .step h2 span { background: #1a73e8; color: #fff; border-radius: 50%; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; margin-right: 0.5rem; }
+    input { padding: 0.5rem 0.75rem; border: 1px solid #ccc; border-radius: 4px; font-size: 0.95rem; width: 220px; }
+    button { padding: 0.5rem 1rem; background: #1a73e8; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 0.95rem; margin-left: 0.5rem; }
+    button:hover { background: #1557b0; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+    .result { margin-top: 0.75rem; padding: 0.75rem; background: #f0f7ff; border-radius: 4px; font-size: 0.9rem; word-break: break-all; display: none; }
+    .result.error { background: #fff0f0; color: #c00; }
+    .result.success { background: #f0fff4; color: #1a7a3a; }
+    #qrCode { margin-top: 0.75rem; }
+    #qrCode img { border-radius: 4px; }
+    pre { white-space: pre-wrap; font-size: 0.85rem; }
+    .secret-display { font-family: monospace; background: #eee; padding: 0.25rem 0.5rem; border-radius: 3px; user-select: all; }
+  </style>
+</head>
+<body>
+  <h1>2FA + Token Demo</h1>
+  <p class="subtitle">Register, set up TOTP, verify, and inspect JWT tokens</p>
+
+  <!-- Step 1: Register -->
+  <div class="step">
+    <h2><span>1</span> Register &amp; Get 2FA Secret</h2>
+    <div>
+      <input type="text" id="username" placeholder="Enter a username" />
+      <button onclick="register()">Register</button>
+    </div>
+    <div id="registerResult" class="result"></div>
+    <div id="qrCode"></div>
+  </div>
+
+  <!-- Step 2: Verify 2FA -->
+  <div class="step">
+    <h2><span>2</span> Verify 2FA Code</h2>
+    <p style="font-size: 0.9rem; color: #666; margin-bottom: 0.5rem;">
+      Scan the QR code with an authenticator app (Google Authenticator, Authy, 1Password, etc.) and enter the 6-digit code.
+    </p>
+    <div>
+      <input type="text" id="totpCode" placeholder="6-digit code" maxlength="6" />
+      <button onclick="verify()" id="verifyBtn" disabled>Verify</button>
+    </div>
+    <div id="verifyResult" class="result"></div>
+  </div>
+
+  <!-- Step 3: Use Token -->
+  <div class="step">
+    <h2><span>3</span> Access Protected Route</h2>
+    <button onclick="accessProtected()" id="protectedBtn" disabled>Call /api/protected</button>
+    <div id="protectedResult" class="result"></div>
+  </div>
+
+  <!-- Step 4: Inspect Token -->
+  <div class="step">
+    <h2><span>4</span> Inspect JWT Token</h2>
+    <button onclick="decodeToken()" id="decodeBtn" disabled>Decode Token</button>
+    <div id="decodeResult" class="result"></div>
+  </div>
+
+  <script>
+    let currentUser = '';
+    let currentToken = '';
+
+    function showResult(id, html, type = '') {
+      const el = document.getElementById(id);
+      el.innerHTML = html;
+      el.className = 'result ' + type;
+      el.style.display = 'block';
+    }
+
+    async function register() {
+      const username = document.getElementById('username').value.trim();
+      if (!username) return;
+
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showResult('registerResult', data.error, 'error');
+        return;
+      }
+
+      currentUser = username;
+      showResult('registerResult',
+        `Secret: <span class="secret-display">${data.secret}</span><br>
+         <small>OTPAuth URI: ${data.otpauth}</small>`
+      );
+      document.getElementById('qrCode').innerHTML = `<img src="${data.qrCodeUrl}" alt="QR Code" />`;
+      document.getElementById('verifyBtn').disabled = false;
+    }
+
+    async function verify() {
+      const token = document.getElementById('totpCode').value.trim();
+      if (!token || !currentUser) return;
+
+      const res = await fetch('/api/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: currentUser, token })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showResult('verifyResult', data.error, 'error');
+        return;
+      }
+
+      currentToken = data.jwtToken;
+      showResult('verifyResult',
+        `2FA verified! JWT issued:<br><pre>${currentToken}</pre>`,
+        'success'
+      );
+      document.getElementById('protectedBtn').disabled = false;
+      document.getElementById('decodeBtn').disabled = false;
+    }
+
+    async function accessProtected() {
+      const res = await fetch('/api/protected', {
+        headers: { 'Authorization': `Bearer ${currentToken}` }
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showResult('protectedResult', data.error, 'error');
+        return;
+      }
+
+      showResult('protectedResult',
+        `<pre>${JSON.stringify(data, null, 2)}</pre>`,
+        'success'
+      );
+    }
+
+    async function decodeToken() {
+      const res = await fetch('/api/decode-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jwtToken: currentToken })
+      });
+      const data = await res.json();
+
+      showResult('decodeResult',
+        `<strong>Header:</strong><pre>${JSON.stringify(data.decoded.header, null, 2)}</pre>
+         <strong>Payload:</strong><pre>${JSON.stringify(data.decoded.payload, null, 2)}</pre>`
+      );
+    }
+  </script>
+</body>
+</html>
